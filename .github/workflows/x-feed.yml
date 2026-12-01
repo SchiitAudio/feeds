@@ -3,6 +3,9 @@ name: Update X feed
 # Copies the XProductFeed Google Sheet (published TSV) into x-feed.tsv every night,
 # before X's 1:00 AM Central fetch. X reads https://schiitaudio.github.io/feeds/x-feed.tsv
 # Lisa edits the sheet as usual; nothing to do here.
+# Also builds pinterest-feed.tsv from it (make_pinterest_feed.py) for Pinterest's catalog:
+# https://schiitaudio.github.io/feeds/pinterest-feed.tsv (added 12/1/2026). If that step
+# fails, the X feed still publishes and the run is marked failed (GitHub emails the owner).
 
 on:
   schedule:
@@ -27,9 +30,19 @@ jobs:
           [ "$lines" -ge 50 ] || { echo "Only $lines lines - refusing to publish"; exit 1; }
           mv new.tsv x-feed.tsv
           date -u +'%Y-%m-%dT%H:%M:%SZ' > last-run.txt
+      - name: Build Pinterest feed
+        id: pinterest
+        continue-on-error: true
+        run: python3 make_pinterest_feed.py
       - name: Commit
         run: |
           git config user.name 'feed-bot'
           git config user.email 'feed-bot@users.noreply.github.com'
           git add x-feed.tsv last-run.txt
+          if [ -f pinterest-feed.tsv ]; then git add pinterest-feed.tsv; fi
           git diff --cached --quiet || { git commit -m "Update X feed $(date -u +%F)"; git push; }
+      - name: Flag a failed Pinterest feed (X feed already published)
+        if: steps.pinterest.outcome == 'failure'
+        run: |
+          echo 'pinterest-feed.tsv was NOT updated today - see the Build Pinterest feed step'
+          exit 1
