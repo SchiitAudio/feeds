@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-make_tiktok_feed.py: builds tiktok-feed.tsv from x-feed.tsv (built 12/2/2026 for Lisa).
+make_tiktok_feed.py: builds tiktok-feed.tsv from x-feed.tsv (built 12/2/2026 for Lisa; image check made sturdier 12/2).
 
 Runs right after the nightly X feed step in .github/workflows/x-feed.yml (next to the Pinterest
 step), so TikTok gets the same products and website wording as X and Pinterest, every night,
@@ -25,6 +25,7 @@ the product count differs from the X feed, an id repeats, a required field is bl
 image can't be checked or isn't JPEG/PNG.
 """
 import sys
+import time
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
@@ -40,16 +41,24 @@ def fail(msg):
 
 
 def image_type(url):
-    """Return the image's content type (e.g. image/jpeg), or '' if it can't be read."""
-    for method in ("HEAD", "GET"):
-        try:
-            req = urllib.request.Request(url, method=method,
-                                         headers={"User-Agent": "SchiitFeedBuilder/1.0",
-                                                  "Range": "bytes=0-0"})
-            with urllib.request.urlopen(req, timeout=20) as resp:
-                return (resp.headers.get("Content-Type") or "").split(";")[0].strip().lower()
-        except Exception:
-            continue
+    """Return the image's content type (e.g. image/jpeg), or '' if it can't be read.
+    Tries 3 times (HEAD, then a 1-byte GET, then a plain GET), pausing between tries,
+    because the image server sometimes refuses a quick burst of requests."""
+    last = ""
+    for attempt in range(3):
+        for method, extra in (("HEAD", {}), ("GET", {"Range": "bytes=0-0"}), ("GET", {})):
+            try:
+                headers = {"User-Agent": "Mozilla/5.0 (SchiitFeedBuilder/1.1)"}
+                headers.update(extra)
+                req = urllib.request.Request(url, method=method, headers=headers)
+                with urllib.request.urlopen(req, timeout=30) as resp:
+                    ctype = (resp.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+                    if ctype:
+                        return ctype
+            except Exception as e:  # noqa: BLE001
+                last = f"{method}: {e}"
+        time.sleep(2 * (attempt + 1))
+    print(f"  could not read image {url} ({last})")
     return ""
 
 
@@ -88,7 +97,7 @@ def main():
         urls.add(r[header.index("image_link")])
         urls.update(r[i] for i in img_cols if r[i])
     urls.discard("")
-    with ThreadPoolExecutor(max_workers=8) as pool:
+    with ThreadPoolExecutor(max_workers=4) as pool:
         types = dict(zip(sorted(urls), pool.map(image_type, sorted(urls))))
 
     out, seen, counts, dropped = [], set(), {"in stock": 0, "out of stock": 0}, 0
