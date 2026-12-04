@@ -1,16 +1,19 @@
 #!/usr/bin/env python3
 """
-make_tiktok_feed.py: builds tiktok-feed.tsv from x-feed.tsv (built 12/2/2026 for Lisa; image check made sturdier 12/2).
+make_tiktok_feed.py: builds tiktok-feed.tsv from the Schiit Product Master (built 12/2/2026 for Lisa;
+image check made sturdier 12/2; switched from the X feed to the Product Master's "Feed out" tab 12/4/2026).
 
-Runs right after the nightly X feed step in .github/workflows/x-feed.yml (next to the Pinterest
-step), so TikTok gets the same products and website wording as X and Pinterest, every night,
-with nothing to maintain. TikTok reads https://schiitaudio.github.io/feeds/tiktok-feed.tsv
+Runs in the nightly .github/workflows/x-feed.yml (next to the Pinterest step), right after it
+downloads the Master's published "Feed out" tab as master-feed.tsv, so TikTok gets the Master's
+products and wording every night, with nothing to maintain. TikTok reads https://schiitaudio.github.io/feeds/tiktok-feed.tsv
 
-Changes from the X feed (TikTok's catalog rules):
+Changes from the Master feed (TikTok's catalog rules):
 - "id" is renamed "sku_id" (TikTok's product ID). It must equal the content_id the TikTok pixel
   sends (the website's item_id), which is the same id the X and Pinterest feeds use.
-- availability: custom_label_1 = HOLD (out of stock, same as Google's "no ads") -> "out of stock";
-  else "in stock".
+- availability: the Master's real stock status ("in stock" / "out of stock"; anything else, e.g.
+  backorder, becomes "out of stock"). Lisa 12/4: a product held from ads (custom_label_1 = HOLD,
+  Google's "no ads") stays "in stock" if it's really in stock; it's kept out of PAID campaigns by
+  filtering on custom_label_1, not by hiding it from the catalog.
 - the three additional_image_link columns become one, comma-separated.
 - image links: TikTok wants image URLs that end in .jpg/.jpeg/.png. Our CloudFront image URLs
   have no extension, so the script checks each image's real type once a night and adds a harmless
@@ -21,7 +24,7 @@ Everything else is copied as is.
 
 Safety: refuses to write (exit 1, the workflow run fails and GitHub emails the repo owner, and
 yesterday's TikTok file stays) if the header is wrong, there are fewer than 50 products,
-the product count differs from the X feed, an id repeats, a required field is blank, or a main
+the product count differs from the Master feed, an id repeats, a required field is blank, or a main
 image can't be checked or isn't JPEG/PNG.
 """
 import sys
@@ -29,7 +32,7 @@ import time
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
-SRC, DST = "x-feed.tsv", "tiktok-feed.tsv"
+SRC, DST = "master-feed.tsv", "tiktok-feed.tsv"
 REQUIRED = ["sku_id", "title", "description", "availability", "condition", "price",
             "link", "image_link", "brand"]
 EXT = {"image/jpeg": ".jpg", "image/jpg": ".jpg", "image/png": ".png"}
@@ -77,11 +80,10 @@ def main():
         rows = [[c.strip() for c in line.rstrip("\r\n").split("\t")] for line in f]
     rows = [r for r in rows if any(r)]
     if not rows or rows[0][0] != "id":
-        fail("x-feed.tsv header does not start with id")
+        fail(SRC + " header does not start with id")
     header, data = rows[0], rows[1:]
     img_cols = [i for i, h in enumerate(header) if h == "additional_image_link"]
     keep = [i for i, h in enumerate(header) if h != "additional_image_link"]
-    hold_col = header.index("custom_label_1") if "custom_label_1" in header else None
     out_header = ["sku_id" if header[i] == "id" else header[i] for i in keep]
     out_header += ["additional_image_link"] if img_cols else []
     for name in REQUIRED:
@@ -119,8 +121,8 @@ def main():
         if main_img and not rec[im]:
             fail(f"row {n} ({r[0]}) main image is not JPEG/PNG or can't be read "
                  f"(type '{types.get(main_img, '')}')")
-        hold = hold_col is not None and r[hold_col].upper() == "HOLD"
-        rec[av] = "out of stock" if hold else "in stock"
+        a = rec[av].strip().lower().replace("_", " ")
+        rec[av] = a if a in ("in stock", "out of stock") else "out of stock"
         counts[rec[av]] += 1
         for name in REQUIRED:
             if not rec[out_header.index(name)]:
@@ -133,7 +135,7 @@ def main():
     if len(out) < 50:
         fail(f"only {len(out)} products")
     if len(out) != len(data):
-        fail("product count differs from the X feed")
+        fail("product count differs from the Master feed")
 
     with open(DST, "w", encoding="utf-8") as f:
         for rec in [out_header] + out:
