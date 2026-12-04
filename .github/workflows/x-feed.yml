@@ -11,6 +11,8 @@ name: Update X feed
 # Since 12/4/2026 Pinterest and TikTok are built from the Schiit Product Master's published
 # "Feed out" tab (downloaded as master-feed.tsv, not committed) instead of the X feed. If that
 # download fails, both builds fail and yesterday's Pinterest/TikTok files stay; X is unaffected.
+# Also builds reddit-feed.tsv (make_reddit_feed.py) from the Master for Reddit's catalog (added 12/4/2026):
+# https://schiitaudio.github.io/feeds/reddit-feed.tsv
 
 on:
   schedule:
@@ -53,6 +55,10 @@ jobs:
         id: tiktok
         continue-on-error: true
         run: python3 make_tiktok_feed.py
+      - name: Build Reddit feed
+        id: reddit
+        continue-on-error: true
+        run: python3 make_reddit_feed.py
       - name: Commit
         run: |
           git config user.name 'feed-bot'
@@ -60,6 +66,7 @@ jobs:
           git add x-feed.tsv last-run.txt
           if [ -f pinterest-feed.tsv ]; then git add pinterest-feed.tsv; fi
           if [ -f tiktok-feed.tsv ]; then git add tiktok-feed.tsv; fi
+          if [ -f reddit-feed.tsv ]; then git add reddit-feed.tsv; fi
           git diff --cached --quiet || { git commit -m "Update X feed $(date -u +%F)"; git push; }
       - name: Flag a failed Pinterest feed (X feed already published)
         if: steps.pinterest.outcome == 'failure'
@@ -70,4 +77,9 @@ jobs:
         if: steps.tiktok.outcome == 'failure'
         run: |
           echo 'tiktok-feed.tsv was NOT updated today - see the Build TikTok feed step'
+          exit 1
+      - name: Flag a failed Reddit feed (X feed already published)
+        if: steps.reddit.outcome == 'failure'
+        run: |
+          echo 'reddit-feed.tsv was NOT updated today - see the Build Reddit feed step'
           exit 1
