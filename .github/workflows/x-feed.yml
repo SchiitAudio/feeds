@@ -13,6 +13,8 @@ name: Update X feed
 # download fails, both builds fail and yesterday's Pinterest/TikTok files stay; X is unaffected.
 # Also builds reddit-feed.tsv (make_reddit_feed.py) from the Master for Reddit's catalog (added 12/4/2026):
 # https://schiitaudio.github.io/feeds/reddit-feed.tsv
+# Since 12/8/2026 the X feed goes through make_x_feed.py, which adds X's UTM tag to every link
+# (utm_source=twitter&utm_medium=paid_social&utm_campaign=x-catalog) so GA4 credits X. The sheet keeps clean links.
 
 on:
   schedule:
@@ -35,7 +37,7 @@ jobs:
           echo "Downloaded $lines lines"
           head -1 new.tsv | cut -f1 | tr -d '\r' | grep -qx 'id' || { echo 'Header does not start with id - refusing to publish'; exit 1; }
           [ "$lines" -ge 50 ] || { echo "Only $lines lines - refusing to publish"; exit 1; }
-          mv new.tsv x-feed.tsv
+          python3 make_x_feed.py new.tsv x-feed.tsv
           date -u +'%Y-%m-%dT%H:%M:%SZ' > last-run.txt
       - name: Download the Product Master feed (for Pinterest and TikTok)
         id: master
