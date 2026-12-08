@@ -15,6 +15,8 @@ name: Update X feed
 # https://schiitaudio.github.io/feeds/reddit-feed.tsv
 # Since 12/8/2026 the X feed goes through make_x_feed.py, which adds X's UTM tag to every link
 # (utm_source=twitter&utm_medium=paid_social&utm_campaign=x-catalog) so GA4 credits X. The sheet keeps clean links.
+# Since 12/8/2026 the Pinterest, TikTok and Reddit builds also run tag_links.py (utm_source=pinterest/tiktok/reddit,
+# utm_medium=paid_social, utm_campaign=<platform>-catalog). If tagging fails, that feed is published untagged and the run is flagged.
 
 on:
   schedule:
@@ -52,15 +54,15 @@ jobs:
       - name: Build Pinterest feed
         id: pinterest
         continue-on-error: true
-        run: python3 make_pinterest_feed.py
+        run: python3 make_pinterest_feed.py && python3 tag_links.py pinterest-feed.tsv pinterest pinterest-catalog
       - name: Build TikTok feed
         id: tiktok
         continue-on-error: true
-        run: python3 make_tiktok_feed.py
+        run: python3 make_tiktok_feed.py && python3 tag_links.py tiktok-feed.tsv tiktok tiktok-catalog
       - name: Build Reddit feed
         id: reddit
         continue-on-error: true
-        run: python3 make_reddit_feed.py
+        run: python3 make_reddit_feed.py && python3 tag_links.py reddit-feed.tsv reddit reddit-catalog
       - name: Commit
         run: |
           git config user.name 'feed-bot'
