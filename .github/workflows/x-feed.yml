@@ -17,6 +17,12 @@ name: Update X feed
 # (utm_source=twitter&utm_medium=paid_social&utm_campaign=x-catalog) so GA4 credits X. The sheet keeps clean links.
 # Since 12/8/2026 the Pinterest, TikTok and Reddit builds also run tag_links.py (utm_source=pinterest/tiktok/reddit,
 # utm_medium=paid_social, utm_campaign=<platform>-catalog). If tagging fails, that feed is published untagged and the run is flagged.
+# Since 12/14/2026 the X feed is built from the Product Master "Feed out" tab (Lisa approved), not the
+# XProductFeed sheet. make_x_feed.py sets availability to "Available for order" on every row and adds the UTM tag.
+# If the Master download fails, nothing is published that night: all four feeds keep yesterday's files and the run fails.
+# Rollback: put back the old "Download the published sheet" step, which downloaded the X sheet:
+#   https://docs.google.com/spreadsheets/d/e/2PACX-1vQXqYcGcYcmSzDXHtaXufzKgw4F3y4lpm3_60rGTTmJoFO9vNjljLUk6tyJ_yjwaJJwH3f_GUNHNns-/pub?output=tsv
+#   then ran: python3 make_x_feed.py new.tsv x-feed.tsv
 
 on:
   schedule:
@@ -32,25 +38,18 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Download the published sheet
-        run: |
-          curl -sSfL --retry 5 --retry-delay 30 -o new.tsv "https://docs.google.com/spreadsheets/d/e/2PACX-1vQXqYcGcYcmSzDXHtaXufzKgw4F3y4lpm3_60rGTTmJoFO9vNjljLUk6tyJ_yjwaJJwH3f_GUNHNns-/pub?output=tsv"
-          lines=$(wc -l < new.tsv)
-          echo "Downloaded $lines lines"
-          head -1 new.tsv | cut -f1 | tr -d '\r' | grep -qx 'id' || { echo 'Header does not start with id - refusing to publish'; exit 1; }
-          [ "$lines" -ge 50 ] || { echo "Only $lines lines - refusing to publish"; exit 1; }
-          python3 make_x_feed.py new.tsv x-feed.tsv
-          date -u +'%Y-%m-%dT%H:%M:%SZ' > last-run.txt
-      - name: Download the Product Master feed (for Pinterest and TikTok)
-        id: master
-        continue-on-error: true
+      - name: Download the Product Master feed (for X, Pinterest, TikTok and Reddit)
         run: |
           curl -sSfL --retry 5 --retry-delay 30 -o master-new.tsv "https://docs.google.com/spreadsheets/d/e/2PACX-1vT7JykblFOqB5TOXdZyIcsDDWoMEPmCpaYQVUNqhTSWEIDxiFL8Nf-3F6918HTbCcF58fQxbRN00id3/pub?gid=1500000010&single=true&output=tsv"
           lines=$(wc -l < master-new.tsv)
           echo "Downloaded $lines lines from the Product Master"
-          head -1 master-new.tsv | cut -f1 | tr -d '\r' | grep -qx 'id' || { echo 'Master header does not start with id'; exit 1; }
-          [ "$lines" -ge 50 ] || { echo "Only $lines lines from the Master"; exit 1; }
+          head -1 master-new.tsv | cut -f1 | tr -d '\r' | grep -qx 'id' || { echo 'Master header does not start with id - refusing to publish'; exit 1; }
+          [ "$lines" -ge 50 ] || { echo "Only $lines lines from the Master - refusing to publish"; exit 1; }
           mv master-new.tsv master-feed.tsv
+      - name: Build X feed
+        run: |
+          python3 make_x_feed.py master-feed.tsv x-feed.tsv
+          date -u +'%Y-%m-%dT%H:%M:%SZ' > last-run.txt
       - name: Build Pinterest feed
         id: pinterest
         continue-on-error: true
